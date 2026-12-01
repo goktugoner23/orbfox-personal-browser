@@ -131,6 +131,7 @@ std::string SyncService::ExportBookmarksToJson() {
         int pos = storage->GetFolderPosition(folder);
         ss << "{";
         ss << "\"name\":\"" << orbfox::utils::EscapeJsonString(folder) << "\",";
+        ss << "\"created_time\":" << storage->GetFolderCreatedTime(folder) << ",";
         ss << "\"position\":" << pos;
         ss << "}";
     }
@@ -174,7 +175,25 @@ std::string SyncService::ExportSessionToJson() {
 }
 
 // JSON import helpers
-bool SyncService::ImportBookmarksFromJson(const std::string& json) {
+std::string SyncService::ExportDeletionsToJson() {
+    BookmarkStorage* bookmarks = GetBookmarkStorage();
+    HistoryStorage* history = GetHistoryStorage();
+    if (!bookmarks || !history) return "";
+    sync_deletes::Map map = bookmarks->GetDeletions();
+    sync_deletes::Map from_history = history->GetDeletions();
+    map.insert(from_history.begin(), from_history.end());
+    return sync_deletes::ToJson(map);
+}
+
+bool SyncService::ApplyDeletionsFromJson(const std::string& json) {
+    BookmarkStorage* bookmarks = GetBookmarkStorage();
+    HistoryStorage* history = GetHistoryStorage();
+    if (!bookmarks || !history) return false;
+    sync_deletes::Map map = sync_deletes::Parse(json);
+    return bookmarks->ApplyDeletions(map) && history->ApplyDeletions(map);
+}
+
+bool SyncService::ImportBookmarksFromJson(const std::string& json, bool from_sync) {
     using namespace orbfox::utils;
 
     BookmarkStorage* storage = GetBookmarkStorage();
@@ -202,8 +221,11 @@ bool SyncService::ImportBookmarksFromJson(const std::string& json) {
         std::string title = GetJsonString(obj, "title", "");
         std::string folder = GetJsonString(obj, "folder", "");
 
-        if (!url.empty() && !storage->IsBookmarked(url)) {
-            if (storage->AddBookmark(url, title, folder) <= 0) {
+        std::time_t created = static_cast<std::time_t>(GetJsonInt64(obj, "created_time", 0));
+
+        if (!url.empty() && !storage->IsBookmarked(url) &&
+            !(from_sync && storage->IsDeleted('b', url, created))) {
+            if (!storage->ImportBookmark(url, title, folder, from_sync ? created : 0)) {
                 return false;
             }
         }
@@ -227,8 +249,11 @@ bool SyncService::ImportBookmarksFromJson(const std::string& json) {
                 std::string obj = folders_array.substr(pos, end - pos + 1);
                 std::string name = GetJsonString(obj, "name", "");
 
-                if (!name.empty() && !storage->FolderExists(name)) {
-                    if (!storage->CreateFolder(name)) {
+                std::time_t created = static_cast<std::time_t>(GetJsonInt64(obj, "created_time", 0));
+
+                if (!name.empty() && !storage->FolderExists(name) &&
+                    !(from_sync && storage->IsDeleted('f', name, created))) {
+                    if (!storage->ImportFolder(name, from_sync ? created : 0)) {
                         return false;
                     }
                 }
@@ -241,7 +266,7 @@ bool SyncService::ImportBookmarksFromJson(const std::string& json) {
     return true;
 }
 
-bool SyncService::ImportHistoryFromJson(const std::string& json) {
+bool SyncService::ImportHistoryFromJson(const std::string& json, bool from_sync) {
     using namespace orbfox::utils;
 
     HistoryStorage* storage = GetHistoryStorage();
@@ -260,7 +285,7 @@ bool SyncService::ImportHistoryFromJson(const std::string& json) {
         std::time_t visit_time = static_cast<std::time_t>(GetJsonInt64(obj, "visit_time", 0));
         int visit_count = GetJsonInt(obj, "visit_count", 1);
 
-        if (!url.empty()) {
+        if (!url.empty() && !(from_sync && storage->IsDeleted(url, visit_time))) {
             // Preserve the original timestamp/count instead of resetting them.
             storage->ImportEntry(url, title, visit_time, visit_count);
         }
@@ -383,6 +408,17 @@ void SyncService::Upload(SyncCallback callback) {
             ? OAuthConfig::GetFirebaseDatabaseUrl()
             : firebase_url_;
 
+        // Upload the deletions first: without them the lists below would not stay as they are
+        std::string deletedJson = RunStringOnMainThread([this]() {
+            return ExportDeletionsToJson();
+        });
+        if (deletedJson.empty() ||
+            HttpPut(baseUrl + "/users/" + userId + "/deleted.json", deletedJson, firebaseToken).empty()) {
+            result.error_message = "Failed to upload the deletions";
+            if (callback) callback(result);
+            return;
+        }
+
         // Upload bookmarks
         std::string bookmarksJson = RunStringOnMainThread([this]() {
             return ExportBookmarksToJson();
@@ -467,13 +503,23 @@ void SyncService::Download(SyncCallback callback) {
             ? OAuthConfig::GetFirebaseDatabaseUrl()
             : firebase_url_;
 
+        // Deletions made on the other devices, before anything is merged. "null" is none yet.
+        std::string deletedJson = HttpGet(baseUrl + "/users/" + userId + "/deleted.json", firebaseToken);
+        if (deletedJson.empty() || !RunBoolOnMainThread([this, deletedJson]() {
+                return ApplyDeletionsFromJson(deletedJson);
+            })) {
+            result.error_message = "Failed to read the deletions";
+            if (callback) callback(result);
+            return;
+        }
+
         // Download and import bookmarks
         std::string bookmarksUrl = baseUrl + "/users/" + userId + "/bookmarks.json";
         std::string bookmarksJson = HttpGet(bookmarksUrl, firebaseToken);
 
         if (!bookmarksJson.empty() && bookmarksJson != "null") {
             if (RunBoolOnMainThread([this, bookmarksJson]() {
-                    return ImportBookmarksFromJson(bookmarksJson);
+                    return ImportBookmarksFromJson(bookmarksJson, true);
                 })) {
                 result.bookmarks_synced = 1;
             }
@@ -485,7 +531,7 @@ void SyncService::Download(SyncCallback callback) {
 
         if (!historyJson.empty() && historyJson != "null") {
             if (RunBoolOnMainThread([this, historyJson]() {
-                    return ImportHistoryFromJson(historyJson);
+                    return ImportHistoryFromJson(historyJson, true);
                 })) {
                 result.history_synced = 1;
             }
@@ -533,6 +579,10 @@ void SyncService::SyncNow(SyncCallback callback) {
     // ever read it, so a fresh/second machine would clobber remote data and
     // then download its own empty state ("nothing came").
     Download([this, callback](const SyncResult& downloadResult) {
+        if (!downloadResult.success) {  // nothing goes up over what could not be read
+            if (callback) callback(downloadResult);
+            return;
+        }
         Upload([callback, downloadResult](const SyncResult& uploadResult) {
             // Report whichever direction moved data; merged set is now in cloud.
             SyncResult finalResult = uploadResult;
@@ -544,7 +594,7 @@ void SyncService::SyncNow(SyncCallback callback) {
                 downloadResult.settings_synced || uploadResult.settings_synced;
             finalResult.session_synced =
                 downloadResult.session_synced || uploadResult.session_synced;
-            finalResult.success = true;
+            finalResult.success = uploadResult.success;
             if (callback) callback(finalResult);
         });
     });
@@ -580,8 +630,8 @@ bool SyncService::ImportAllFromFile(const std::string& path) {
     std::string settings  = ExtractJsonValue(json, "settings");
     std::string session   = ExtractJsonValue(json, "session");
 
-    if (!bookmarks.empty()) ImportBookmarksFromJson(bookmarks);
-    if (!history.empty())   ImportHistoryFromJson(history);
+    if (!bookmarks.empty()) ImportBookmarksFromJson(bookmarks, false);
+    if (!history.empty())   ImportHistoryFromJson(history, false);
     if (!settings.empty())  ImportSettingsFromJson(settings);
 
     if (!session.empty() && session != "{}") {

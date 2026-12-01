@@ -269,8 +269,19 @@ static NSColor* NSColorFromHex(const std::string& hex) {
         _workspaceTabs = [NSMutableArray array];
         _expandedFolders = [NSMutableSet set];  // Empty = all folders collapsed by default
         [self setupViews];
+        // A sync adds and deletes bookmarks and history (posted on the main thread)
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(syncCompleted:)
+                                                     name:@"OrbFoxSyncCompleted"
+                                                   object:nil];
     }
     return self;
+}
+
+- (void)syncCompleted:(NSNotification*)notification {
+    (void)notification;
+    [self reloadBookmarks];
+    [self reloadHistory];
 }
 
 - (void)setupViews {

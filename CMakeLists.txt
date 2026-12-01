@@ -60,6 +60,7 @@ set(CORE_SOURCES
     src/data/window_settings.cpp
     src/data/history_storage.cpp
     src/data/bookmark_storage.cpp
+    src/data/sync_deletes.cpp
     src/data/session_storage.cpp
     src/data/settings_storage.cpp
     src/browser/tab_manager.cpp
@@ -506,6 +507,7 @@ if(BUILD_TESTS)
         src/data/window_settings.cpp
         src/data/history_storage.cpp
         src/data/bookmark_storage.cpp
+        src/data/sync_deletes.cpp
         src/data/session_storage.cpp
         src/data/settings_storage.cpp
         src/browser/tab_manager.cpp

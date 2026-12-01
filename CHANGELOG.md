@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Caps in-memory favicon storage to prevent unbounded growth across long browsing sessions
 
 ### Fixed
+- **Sync Deletions** - Deleted bookmarks, folders and history no longer come back from the cloud, and go from the other devices
+  - Each deletion is kept as a hash and a time, in the new cloud node `deleted`; a bookmark made or a page visited since stays
+  - A sync stops, and uploads nothing, when the deletions cannot be read; a failed upload is no longer reported as a success
+  - The bookmarks and history panels are redrawn after a sync
 - **Download Callback Retention** - Completed, canceled, and interrupted downloads now release stored CEF cancel callbacks
 - **Tracking Protection Request Overhead** - Resource filtering now reads an atomic tracking-protection flag instead of copying full settings on every request
 - **Closed Tab State Cleanup** - Closing tabs now clears stale loading-state dictionaries keyed by tab ID

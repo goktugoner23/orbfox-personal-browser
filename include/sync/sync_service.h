@@ -56,8 +56,11 @@ private:
     std::string ExportSessionToJson();
 
     // Import data from JSON
-    bool ImportBookmarksFromJson(const std::string& json);
-    bool ImportHistoryFromJson(const std::string& json);
+    // from_sync: what was deleted since stays deleted, and the original times are kept.
+    bool ImportBookmarksFromJson(const std::string& json, bool from_sync);
+    bool ImportHistoryFromJson(const std::string& json, bool from_sync);
+    bool ApplyDeletionsFromJson(const std::string& json);
+    std::string ExportDeletionsToJson();
     bool ImportSettingsFromJson(const std::string& json);
     bool ImportSessionFromJson(const std::string& json, const SavedSession& base);
 

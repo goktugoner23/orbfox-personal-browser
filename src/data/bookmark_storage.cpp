@@ -36,7 +36,57 @@ bool BookmarkStorage::Initialize(const std::string& custom_path) {
     }
 
     CreateTables();
+    sync_deletes::Open(db_, false);
     return true;
+}
+
+bool BookmarkStorage::IsDeleted(char letter, const std::string& text, std::time_t time) {
+    return db_ && sync_deletes::IsDeleted(db_, letter, text, time);
+}
+
+sync_deletes::Map BookmarkStorage::GetDeletions() {
+    return db_ ? sync_deletes::Load(db_) : sync_deletes::Map();
+}
+
+bool BookmarkStorage::ApplyDeletions(const sync_deletes::Map& remote) {
+    return db_ && sync_deletes::Apply(db_, false, remote);
+}
+
+bool BookmarkStorage::ImportBookmark(const std::string& url, const std::string& title,
+                                     const std::string& folder, std::time_t created_time) {
+    if (AddBookmark(url, title, folder) <= 0) return false;
+    return created_time <= 0 || SetCreatedTime("bookmarks", "url", url, created_time);
+}
+
+bool BookmarkStorage::ImportFolder(const std::string& name, std::time_t created_time) {
+    if (!CreateFolder(name)) return false;
+    return created_time <= 0 || SetCreatedTime("bookmark_folders", "name", name, created_time);
+}
+
+bool BookmarkStorage::SetCreatedTime(const std::string& table, const std::string& column,
+                                     const std::string& key, std::time_t created_time) {
+    const std::string sql = "UPDATE " + table + " SET created_time = ? WHERE " + column + " = ?";
+    sqlite3_stmt* stmt = nullptr;
+    bool ok = false;
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+        sqlite3_bind_int64(stmt, 1, created_time);
+        sqlite3_bind_text(stmt, 2, key.c_str(), -1, SQLITE_TRANSIENT);
+        ok = sqlite3_step(stmt) == SQLITE_DONE;
+    }
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+std::time_t BookmarkStorage::GetFolderCreatedTime(const std::string& name) {
+    if (!db_) return 0;
+    sqlite3_stmt* stmt = nullptr;
+    std::time_t time = 0;
+    if (sqlite3_prepare_v2(db_, "SELECT created_time FROM bookmark_folders WHERE name = ?", -1, &stmt, nullptr) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt) == SQLITE_ROW) time = sqlite3_column_int64(stmt, 0);
+    }
+    sqlite3_finalize(stmt);
+    return time;
 }
 
 void BookmarkStorage::CreateTables() {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "sync_deletes.h"
+
 #include <string>
 #include <vector>
 #include <ctime>
@@ -32,6 +34,16 @@ public:
     // Add a bookmark
     [[nodiscard]] int64_t AddBookmark(const std::string& url, const std::string& title,
                                       const std::string& folder = "");
+
+    // Cloud sync: deletions (sync_deletes.h), and adding with the original created_time
+    // (0: now), so a deletion made since can be told from one made before.
+    bool IsDeleted(char letter, const std::string& text, std::time_t time);
+    sync_deletes::Map GetDeletions();
+    [[nodiscard]] bool ApplyDeletions(const sync_deletes::Map& remote);
+    [[nodiscard]] bool ImportBookmark(const std::string& url, const std::string& title,
+                                      const std::string& folder, std::time_t created_time);
+    [[nodiscard]] bool ImportFolder(const std::string& name, std::time_t created_time);
+    std::time_t GetFolderCreatedTime(const std::string& name);
 
     // Check if URL is bookmarked
     [[nodiscard]] bool IsBookmarked(const std::string& url);
@@ -81,6 +93,8 @@ public:
 private:
     static std::string GetDefaultDatabasePath();
     void CreateTables();
+    bool SetCreatedTime(const std::string& table, const std::string& column,
+                        const std::string& key, std::time_t created_time);
 
     sqlite3* db_ = nullptr;
     std::string db_path_;  // Actual path used (empty until Initialize is called)

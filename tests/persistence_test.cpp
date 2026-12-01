@@ -1,3 +1,4 @@
+#include "bookmark_storage.h"
 #include "history_storage.h"
 #include "session_storage.h"
 #include "window_settings.h"
@@ -32,6 +33,68 @@ std::string MakeUniqueTestDirectory(const std::string& prefix) {
 }
 
 }  // namespace
+
+// ============================================================================
+// Deletions (cloud sync)
+// ============================================================================
+
+TEST(SyncDeletesTest, KeyIsTheTabletsToo) {
+    EXPECT_EQ(sync_deletes::Key('b', "a"), "baf63dc4c8601ec8c");  // orbfox.c's test has it
+    EXPECT_EQ(sync_deletes::Key('f', "F"), "faf63fb4c86022139");
+}
+
+TEST(SyncDeletesTest, ParseLeavesOutWhatIsNoKey) {
+    auto map = sync_deletes::Parse("{\"all\":5,\"baf63dc4c8601ec8c\" : 7,\"x\":1,\"bzz\":2,\"haf63dc4c8601ec8c\":\"no\"}");
+    EXPECT_EQ(map.size(), 2u);
+    EXPECT_EQ(map["baf63dc4c8601ec8c"], 7);
+    EXPECT_EQ(sync_deletes::Parse(sync_deletes::ToJson(map)), map);
+    EXPECT_TRUE(sync_deletes::Parse("null").empty());
+}
+
+TEST(SyncDeletesTest, Bookmarks) {
+    BookmarkStorage storage;
+    ASSERT_TRUE(storage.Initialize(MakeUniqueTestDirectory("orbfox_del_") + "/b.db"));
+    ASSERT_TRUE(storage.ImportBookmark("a", "A", "", 100));
+    ASSERT_TRUE(storage.ImportBookmark("b", "B", "", 100));
+    ASSERT_TRUE(storage.ImportFolder("F", 100));
+    ASSERT_TRUE(storage.ImportBookmark("c", "C", "F", 100));
+    EXPECT_EQ(storage.GetFolderCreatedTime("F"), 100);
+    storage.DeleteBookmarkByUrl("a");
+    EXPECT_TRUE(storage.IsDeleted('b', "a", 100));                                // not back from the account
+    EXPECT_FALSE(storage.IsDeleted('b', "a", std::time(nullptr) + 5));            // but made anew there
+    ASSERT_GT(storage.AddBookmark("a", "A"), 0);
+    EXPECT_TRUE(storage.GetDeletions().empty());                                  // made anew here
+
+    ASSERT_TRUE(storage.ApplyDeletions({{sync_deletes::Key('b', "b"), 200}, {sync_deletes::Key('f', "F"), 50}}));
+    EXPECT_FALSE(storage.IsBookmarked("b"));
+    EXPECT_TRUE(storage.FolderExists("F"));                                       // made after its deletion
+    EXPECT_EQ(storage.GetDeletions()[sync_deletes::Key('b', "b")], 200);          // with the account's time
+    ASSERT_TRUE(storage.ApplyDeletions({{sync_deletes::Key('f', "F"), 150}}));
+    EXPECT_FALSE(storage.FolderExists("F"));
+    EXPECT_TRUE(storage.IsBookmarked("c"));                                       // unfiled, as on the tablet
+    EXPECT_TRUE(storage.GetBookmarkByUrl("c")->folder.empty());
+}
+
+TEST(SyncDeletesTest, History) {
+    HistoryStorage storage;
+    ASSERT_TRUE(storage.Initialize(MakeUniqueTestDirectory("orbfox_del_") + "/h.db"));
+    storage.ImportEntry("old", "", 100, 1);
+    storage.ImportEntry("new", "", 900, 1);
+    ASSERT_TRUE(storage.ApplyDeletions({{"all", 500}}));
+    ASSERT_EQ(storage.GetAllHistory().size(), 1u);
+    EXPECT_EQ(storage.GetAllHistory()[0].url, "new");
+    EXPECT_TRUE(storage.IsDeleted("old", 400));
+    EXPECT_FALSE(storage.IsDeleted("x", 600));
+    storage.DeleteEntry(storage.GetAllHistory()[0].id);
+    EXPECT_TRUE(storage.IsDeleted("new", 900));
+    storage.AddEntry("again", "");
+    storage.ClearAllHistory();
+    EXPECT_EQ(storage.GetDeletions().size(), 1u);                                 // one mark, not a list of visits
+    EXPECT_EQ(storage.GetDeletions().begin()->first, "all");
+    storage.AddEntry("later", "");
+    ASSERT_TRUE(storage.ApplyDeletions({{"all", std::time(nullptr) + 99999}}));   // a time to come is now
+    EXPECT_LE(storage.GetDeletions()["all"], std::time(nullptr));
+}
 
 // ============================================================================
 // HistoryStorage Tests

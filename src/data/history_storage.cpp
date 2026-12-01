@@ -36,7 +36,20 @@ bool HistoryStorage::Initialize(const std::string& custom_path) {
     }
 
     CreateTables();
+    sync_deletes::Open(db_, true);
     return true;
+}
+
+bool HistoryStorage::IsDeleted(const std::string& url, std::time_t visit_time) {
+    return db_ && sync_deletes::IsDeleted(db_, 'h', url, visit_time);
+}
+
+sync_deletes::Map HistoryStorage::GetDeletions() {
+    return db_ ? sync_deletes::Load(db_) : sync_deletes::Map();
+}
+
+bool HistoryStorage::ApplyDeletions(const sync_deletes::Map& remote) {
+    return db_ && sync_deletes::Apply(db_, true, remote);
 }
 
 void HistoryStorage::CreateTables() {
@@ -249,17 +262,15 @@ void HistoryStorage::DeleteEntry(int64_t id) {
 void HistoryStorage::ClearAllHistory() {
     if (!db_) return;
 
-    char* err_msg = nullptr;
-    int rc = sqlite3_exec(db_, "DELETE FROM history", nullptr, nullptr, &err_msg);
-    if (rc != SQLITE_OK) {
-        if (err_msg) {
-            sqlite3_free(err_msg);
-        }
-    }
+    sync_deletes::ClearHistory(db_);
 }
 
 void HistoryStorage::ClearHistoryBefore(std::time_t before_time) {
     if (!db_) return;
+    if (before_time >= std::time(nullptr)) {  // all of it: one mark for the sync
+        ClearAllHistory();
+        return;
+    }
 
     const char* sql = "DELETE FROM history WHERE visit_time < ?";
 

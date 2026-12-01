@@ -1,5 +1,7 @@
 #pragma once
 
+#include "sync_deletes.h"
+
 #include <string>
 #include <vector>
 #include <ctime>
@@ -35,6 +37,11 @@ public:
     // never lose the more-recent visit or the higher count.
     void ImportEntry(const std::string& url, const std::string& title,
                      std::time_t visit_time, int visit_count);
+
+    // Cloud sync: deletions (sync_deletes.h)
+    bool IsDeleted(const std::string& url, std::time_t visit_time);
+    sync_deletes::Map GetDeletions();
+    [[nodiscard]] bool ApplyDeletions(const sync_deletes::Map& remote);
 
     // Query history
     std::vector<HistoryEntry> GetRecentHistory(int limit = 100);
