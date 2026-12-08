@@ -115,6 +115,9 @@ void BrowserApp::OnBeforeCommandLineProcessing(
 
     // Disable SameSite cookie restrictions that break OAuth flows
     command_line->AppendSwitch("disable-site-isolation-trials");
+
+    // Cap the HTTP disk cache at 250 MB; uncapped it grows with free disk space.
+    command_line->AppendSwitchWithValue("disk-cache-size", "262144000");
 }
 
 void BrowserApp::OnContextInitialized() {

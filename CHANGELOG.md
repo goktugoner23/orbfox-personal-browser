@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-08
+
 ### Changed
+- **Pinned Tab Hibernation** - Pinned tabs are now hibernated like other tabs when the browser has been idle for 5 minutes
+  - A hibernated pinned tab frees its renderer process and reloads when selected
+- **Disk Cache Cap** - The HTTP disk cache is limited to 250 MB (`disk-cache-size`) instead of growing with free disk space
 - **Session Restore Memory Usage** - Restored sessions now lazy-load inactive tabs
   - Saved tabs are recreated as hibernated placeholders instead of immediately creating a CEF browser for every tab
   - Only the selected tab is woken on startup, reducing renderer process count and startup RSS for multi-tab sessions
@@ -16,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Caps in-memory favicon storage to prevent unbounded growth across long browsing sessions
 
 ### Fixed
+- **Closed Pinned Tabs Returning After Sync** - Session sync is now a three-way merge against the last uploaded session
+  - A pinned tab or workspace closed on one device is removed from the cloud and from the other devices instead of being re-added
+  - Tabs closed after a sync are saved on quit; previously saving stopped for the rest of the run
 - **Sync Deletions** - Deleted bookmarks, folders and history no longer come back from the cloud, and go from the other devices
   - Each deletion is kept as a hash and a time, in the new cloud node `deleted`; a bookmark made or a page visited since stays
   - A sync stops, and uploads nothing, when the deletions cannot be read; a failed upload is no longer reported as a success

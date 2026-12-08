@@ -220,6 +220,20 @@ TEST_F(TabManagerTest, HibernateInactiveTabs_HibernatesZeroTimestampBackgroundTa
     EXPECT_TRUE(background->is_hibernated);
 }
 
+TEST_F(TabManagerTest, HibernateInactiveTabs_HibernatesPinnedBackgroundTabs) {
+    auto* active = manager_->CreateTab("https://active.example");
+    auto* pinned = manager_->CreateTabInBackground("https://pinned.example");
+    ASSERT_NE(active, nullptr);
+    ASSERT_NE(pinned, nullptr);
+
+    pinned->is_pinned = true;
+    pinned->last_active_time = 0;
+    manager_->HibernateInactiveTabs(300);
+
+    EXPECT_FALSE(active->is_hibernated);
+    EXPECT_TRUE(pinned->is_hibernated);
+}
+
 // ============================================================================
 // Tab Closing Tests
 // ============================================================================

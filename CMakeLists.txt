@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.15...4.0)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 project(OrbFox
-    VERSION 0.1.0
+    VERSION 1.0.1
     DESCRIPTION "OrbFox browser built with CEF"
     LANGUAGES CXX)
 

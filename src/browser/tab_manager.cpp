@@ -563,8 +563,7 @@ bool TabManager::HibernateTab(int tab_id) {
     Tab* tab = GetTabById(tab_id);
     if (!tab) return false;
 
-    // Don't hibernate pinned tabs or already hibernated tabs
-    if (tab->is_pinned || tab->is_hibernated) return false;
+    if (tab->is_hibernated) return false;
 
     // Don't hibernate the active tab
     Tab* activeTab = GetActiveTab();
@@ -599,8 +598,8 @@ void TabManager::HibernateInactiveTabs(int64_t inactive_seconds) {
 
     for (auto& workspace : workspaces_) {
         for (auto& tab : workspace->tabs) {
-            // Skip pinned, hibernated, loading, or recently active tabs
-            if (tab->is_pinned || tab->is_hibernated || tab->is_loading) continue;
+            // Skip hibernated, loading, or recently active tabs
+            if (tab->is_hibernated || tab->is_loading) continue;
 
             // Skip the active tab in the active workspace
             if (workspace.get() == GetActiveWorkspace() &&
