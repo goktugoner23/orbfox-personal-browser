@@ -4,6 +4,7 @@
 #include "DesignSystem.h"
 #include "tab_manager.h"
 #include "workspace.h"
+#include "session_storage.h"
 #include "BookmarksPanel.h"
 #include "HistoryPanel.h"
 #include "DownloadsPanel.h"
@@ -1179,6 +1180,7 @@ void SidebarWindow::OnContextMenuCommand(int cmd_id) {
         case CMD_PIN_TAB:
             // Toggle pin state
             tab->is_pinned = !tab->is_pinned;
+            if (tab->is_pinned && tab->pin_id.empty()) tab->pin_id = SessionStorage::NewTabId();
             InvalidateRect(hwnd_, nullptr, FALSE);
             break;
 

@@ -947,3 +947,83 @@ TEST(SessionMergeTest, SyncBaseRoundTripsPerUser) {
     EXPECT_EQ(mine.workspaces[0].tabs[0].url, "https://a.com/");
     EXPECT_TRUE(other.workspaces.empty());
 }
+
+// Pins carry a stable id so navigating inside one does not look like close + new pin.
+namespace {
+SavedTab MakePin(const std::string& id, const std::string& url) {
+    SavedTab t = MakePinned(url); t.id = id; return t;
+}
+}  // namespace
+
+TEST(SessionMergeTest, RemotelyNavigatedPinUpdatesInPlace) {
+    SavedSession base = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/"), MakePin("b1", "https://b.com/")});
+    SavedSession local = base;
+    SavedSession remote = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/inbox"), MakePin("b1", "https://b.com/")});
+
+    SavedSession merged = SessionStorage::Merge(local, remote, base);
+
+    const auto& tabs = merged.workspaces[0].tabs;
+    ASSERT_EQ(tabs.size(), 2u);
+    EXPECT_EQ(tabs[0].id, "a1");
+    EXPECT_EQ(tabs[0].url, "https://a.com/inbox");
+    EXPECT_EQ(tabs[1].url, "https://b.com/");
+}
+
+TEST(SessionMergeTest, FirstSyncSameIdDifferentUrlIsOneTab) {
+    SavedSession local = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/x")});
+    SavedSession remote = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/y")});
+
+    SavedSession merged = SessionStorage::Merge(local, remote, SavedSession());
+
+    const auto& tabs = merged.workspaces[0].tabs;
+    ASSERT_EQ(tabs.size(), 1u);
+    EXPECT_EQ(tabs[0].url, "https://a.com/y");
+}
+
+TEST(SessionMergeTest, LegacyLocalPinAdoptsRemoteId) {
+    SavedSession local = OneWorkspace("WS 1", {MakePinned("https://a.com/")});
+    SavedSession remote = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/")});
+
+    SavedSession merged = SessionStorage::Merge(local, remote, SavedSession());
+
+    const auto& tabs = merged.workspaces[0].tabs;
+    ASSERT_EQ(tabs.size(), 1u);
+    EXPECT_EQ(tabs[0].id, "a1");
+}
+
+TEST(SessionMergeTest, PinClosedRemotelyById) {
+    SavedSession base = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/"), MakePin("b1", "https://b.com/")});
+    SavedSession local = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/"), MakePin("b1", "https://b.com/moved")});
+    SavedSession remote = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/")});
+
+    SavedSession merged = SessionStorage::Merge(local, remote, base);
+
+    const auto& tabs = merged.workspaces[0].tabs;
+    ASSERT_EQ(tabs.size(), 1u);
+    EXPECT_EQ(tabs[0].id, "a1");
+}
+
+TEST(SessionMergeTest, BothNavigatedKeepsLocalUrl) {
+    SavedSession base = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/")});
+    SavedSession local = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/local")});
+    SavedSession remote = OneWorkspace("WS 1", {MakePin("a1", "https://a.com/remote")});
+
+    SavedSession merged = SessionStorage::Merge(local, remote, base);
+
+    const auto& tabs = merged.workspaces[0].tabs;
+    ASSERT_EQ(tabs.size(), 1u);
+    EXPECT_EQ(tabs[0].url, "https://a.com/local");
+}
+
+TEST(SessionMergeTest, PinIdRoundTripsThroughJson) {
+    std::string dir = MakeUniqueTestDirectory("orbfox_pinid_test_");
+    SessionStorage::SetStorageDirectoryForTesting(dir);
+    SessionStorage storage;
+    storage.Save(OneWorkspace("WS 1", {MakePin("0123456789abcdef", "https://x.com/")}));
+    SavedSession parsed = SessionStorage::ParseJson(storage.ReadRawJson());
+    SessionStorage::ClearStorageDirectoryForTesting();
+
+    ASSERT_EQ(parsed.workspaces[0].tabs.size(), 1u);
+    EXPECT_EQ(parsed.workspaces[0].tabs[0].id, "0123456789abcdef");
+    EXPECT_EQ(SessionStorage::NewTabId().size(), 16u);
+}

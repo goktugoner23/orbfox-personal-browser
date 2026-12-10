@@ -62,6 +62,8 @@ void SaveSession() {
 
         for (const auto& tab : ws->tabs) {
             SavedTab savedTab;
+            if (tab->is_pinned && tab->pin_id.empty()) tab->pin_id = SessionStorage::NewTabId();
+            savedTab.id = tab->pin_id;
             savedTab.url = tab->url;
             savedTab.title = tab->title;
             savedTab.is_pinned = tab->is_pinned;
@@ -209,6 +211,7 @@ void BrowserApp::OnContextInitialized() {
                     if (tab) {
                         tab->title = savedTab.title;
                         tab->is_pinned = savedTab.is_pinned;
+                        tab->pin_id = savedTab.id;
                         tab->is_muted = savedTab.is_muted;
                     }
 

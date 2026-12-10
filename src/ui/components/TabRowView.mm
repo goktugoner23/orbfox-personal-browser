@@ -3,6 +3,7 @@
 #import "MainWindowController.h"
 #import "DesignSystem.h"
 #import "DSButton.h"
+#include "session_storage.h"
 
 // Pasteboard type for tab dragging
 NSPasteboardType const TabRowPasteboardType = @"com.orbfox.tabrow";
@@ -287,6 +288,7 @@ NSPasteboardType const TabRowPasteboardType = @"com.orbfox.tabrow";
     Tab* tab = _sidebarView.windowController.tabManager->GetTabById(_tabId);
     if (tab) {
         tab->is_pinned = !tab->is_pinned;
+        if (tab->is_pinned && tab->pin_id.empty()) tab->pin_id = SessionStorage::NewTabId();
         _isPinned = tab->is_pinned;
         _pinIconView.hidden = !_isPinned || _isHovered;  // Show pin icon only when pinned and not hovering
         [self setNeedsDisplay:YES];

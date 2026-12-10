@@ -5,6 +5,7 @@
 
 // Represents a saved tab
 struct SavedTab {
+    std::string id;  // stable sync id, set once a tab is pinned; "" on legacy data
     std::string url;
     std::string title;
     bool is_pinned = false;
@@ -41,9 +42,13 @@ public:
     static SavedSession ParseJson(const std::string& json);
 
     // Three-way merge for cloud sync; base is the session as of the last successful sync.
+    // Pins match by id (by url when either side has none), so navigating a pin updates it in place.
     // A pin or workspace in base but gone on one side was closed there; an empty base only adds.
     static SavedSession Merge(const SavedSession& local, const SavedSession& remote,
                               const SavedSession& base);
+
+    // 16 random lowercase hex chars, the stable id a pinned tab syncs under.
+    static std::string NewTabId();
 
     // The session last uploaded for this user, kept as the base for the next Merge.
     static void SaveSyncBase(const std::string& user_id, const std::string& session_json);

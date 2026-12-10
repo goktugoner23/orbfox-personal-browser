@@ -4,8 +4,8 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <random>
 #include <sstream>
-#include <unordered_set>
 
 #include "utils/filesystem_utils.h"
 #include "utils/json_utils.h"
@@ -49,6 +49,9 @@ void SessionStorage::Save(const SavedSession& session) {
         for (size_t ti = 0; ti < ws.tabs.size(); ++ti) {
             const auto& tab = ws.tabs[ti];
             ss << "        {\n";
+            if (!tab.id.empty()) {
+                ss << "          \"id\": \"" << orbfox::utils::EscapeJsonString(tab.id) << "\",\n";
+            }
             ss << "          \"url\": \"" << orbfox::utils::EscapeJsonString(tab.url) << "\",\n";
             ss << "          \"title\": \"" << orbfox::utils::EscapeJsonString(tab.title) << "\",\n";
             ss << "          \"is_pinned\": " << (tab.is_pinned ? "true" : "false") << ",\n";
@@ -124,6 +127,7 @@ SavedSession SessionStorage::ParseJson(const std::string& json) {
                     std::string tabJson = wsJson.substr(objStart, objEnd - objStart + 1);
 
                     SavedTab tab;
+                    tab.id = orbfox::utils::GetJsonString(tabJson, "id");
                     tab.url = orbfox::utils::GetJsonString(tabJson, "url");
                     tab.title = orbfox::utils::GetJsonString(tabJson, "title");
                     tab.is_pinned = orbfox::utils::GetJsonBool(tabJson, "is_pinned");
@@ -156,20 +160,37 @@ const SavedWorkspace* FindWorkspace(const SavedSession& session, const std::stri
     return nullptr;
 }
 
-std::unordered_set<std::string> PinnedUrls(const SavedWorkspace* ws) {
-    std::unordered_set<std::string> urls;
-    if (!ws) return urls;
-    for (const auto& t : ws->tabs) {
-        if (t.is_pinned) urls.insert(t.url);
+// Pins match by id; a pin without one (legacy data) matches by url.
+bool SamePin(const SavedTab& a, const SavedTab& b) {
+    if (!a.id.empty() && !b.id.empty()) return a.id == b.id;
+    return a.url == b.url;
+}
+
+const SavedTab* FindPin(const SavedWorkspace* ws, const SavedTab& t) {
+    if (!ws) return nullptr;
+    for (const auto& o : ws->tabs) {
+        if (o.is_pinned && SamePin(o, t)) return &o;
     }
-    return urls;
+    return nullptr;
 }
 
 }  // namespace
 
+std::string SessionStorage::NewTabId() {
+    static const char kHex[] = "0123456789abcdef";
+    std::random_device rd;
+    std::string id(16, '0');
+    for (int i = 0; i < 16; i += 8) {
+        const uint32_t r = rd();
+        for (int j = 0; j < 8; ++j) id[i + j] = kHex[(r >> (j * 4)) & 0xf];
+    }
+    return id;
+}
+
 SavedSession SessionStorage::Merge(const SavedSession& local, const SavedSession& remote,
                                    const SavedSession& base) {
-    // Workspaces match by name and pinned tabs by url; unpinned tabs stay per-device.
+    // Workspaces match by name and pinned tabs by id (url for legacy pins without one);
+    // unpinned tabs stay per-device.
     SavedSession result;
     const int active = local.active_workspace_index;
     const std::string active_name =
@@ -179,25 +200,40 @@ SavedSession SessionStorage::Merge(const SavedSession& local, const SavedSession
     for (const auto& lws : local.workspaces) {
         const SavedWorkspace* bws = FindWorkspace(base, lws.name);
         const SavedWorkspace* rws = FindWorkspace(remote, lws.name);
-        const auto base_pins = PinnedUrls(bws);
-        const auto remote_pins = PinnedUrls(rws);
 
         SavedWorkspace ws = lws;
         ws.tabs.clear();
-        std::unordered_set<std::string> urls;
         for (const auto& t : lws.tabs) {
-            const bool closed_remotely =
-                t.is_pinned && base_pins.count(t.url) && !remote_pins.count(t.url);
-            if (closed_remotely) continue;
-            urls.insert(t.url);
-            ws.tabs.push_back(t);
+            if (!t.is_pinned) {
+                ws.tabs.push_back(t);
+                continue;
+            }
+            const SavedTab* bt = FindPin(bws, t);
+            const SavedTab* rt = FindPin(rws, t);
+            if (bt && !rt) continue;  // closed on the other device
+            SavedTab m = t;
+            if (rt) {
+                // Navigated only on the other device: follow it, keeping the position.
+                if ((!bt || bt->url == t.url) && rt->url != t.url) {
+                    m.url = rt->url;
+                    m.title = rt->title;
+                }
+                if (m.id.empty()) m.id = rt->id;
+            }
+            ws.tabs.push_back(std::move(m));
         }
         if (rws) {
             for (const auto& t : rws->tabs) {
                 // A remote pin that is in base but not local was closed here: skip it.
-                if (t.is_pinned && !base_pins.count(t.url) && urls.insert(t.url).second) {
-                    ws.tabs.push_back(t);
+                if (!t.is_pinned || FindPin(bws, t)) continue;
+                bool have = false;
+                for (const auto& o : ws.tabs) {
+                    if (o.url == t.url || (o.is_pinned && SamePin(o, t))) {
+                        have = true;
+                        break;
+                    }
                 }
+                if (!have) ws.tabs.push_back(t);
             }
         }
 

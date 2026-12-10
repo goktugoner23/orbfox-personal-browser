@@ -24,6 +24,7 @@ struct Tab {
     std::vector<unsigned char> favicon_data;  // PNG data
     bool is_loading = false;
     bool is_pinned = false;
+    std::string pin_id;  // stable session-sync id, assigned when pinned
     bool is_muted = false;
     bool is_hibernated = false;  // True if browser is suspended to save memory
     int64_t last_active_time = 0;  // Timestamp when tab was last active (for auto-hibernate)

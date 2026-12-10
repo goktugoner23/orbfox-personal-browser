@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-10
+
+### Fixed
+- **Pinned Tabs Duplicating Across Devices** - Pinned tabs now carry a stable id, and session sync matches them by id
+  - Browsing inside a pinned tab updates that same tab on the other devices, in place, instead of closing it and adding a new pin at the end
+  - A first sync after signing in, or both devices moving the same pin, no longer leaves two copies of it
+  - Pins saved before this version (no id) still match by url and take the id the first time they meet one
+
 ## [1.0.1] - 2026-12-08
 
 ### Changed
