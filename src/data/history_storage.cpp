@@ -30,7 +30,8 @@ bool HistoryStorage::Initialize(const std::string& custom_path) {
         }
     }
 
-    int rc = sqlite3_open(db_path_.c_str(), &db_);
+    // FULLMUTEX: CEF's threads, the UI and sync share this connection, and macOS's SQLite has no lock by default
+    int rc = sqlite3_open_v2(db_path_.c_str(), &db_, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
     if (rc != SQLITE_OK) {
         return false;
     }

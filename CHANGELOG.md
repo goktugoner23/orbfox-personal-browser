@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-19
+
+### Fixed
+- **Crash at Start** - OrbFox crashed when the bookmarks page was the open tab: several threads used the bookmarks database at once without a lock. History had the same fault
+
 ## [1.0.3] - 2026-12-19
 
 ### Fixed

@@ -1,6 +1,9 @@
 #include "bookmark_storage.h"
 #include "gtest/gtest.h"
 
+#include <atomic>
+#include <thread>
+#include <vector>
 #include <chrono>
 #include <filesystem>
 #ifdef _WIN32
@@ -692,4 +695,20 @@ TEST_F(BookmarkStorageTest, EmptyFoldersShowInGetFolders) {
 
     auto folders = storage_->GetFolders();
     ASSERT_EQ(folders.size(), 3u);
+}
+
+// The bookmarks page asks from CEF's threads while the sidebar and sync use the same connection
+TEST_F(BookmarkStorageTest, ManyThreadsShareTheConnection) {
+    for (int i = 0; i < 20; ++i) {
+        storage_->AddBookmark("https://example.com/" + std::to_string(i), "Title", "Folder");
+    }
+    std::atomic<int> wrong{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t) {
+        threads.emplace_back([&] {
+            for (int i = 0; i < 500; ++i) wrong += storage_->GetAllBookmarks().size() != 20;
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    EXPECT_EQ(wrong, 0);
 }
