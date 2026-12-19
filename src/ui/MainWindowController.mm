@@ -16,6 +16,7 @@
 #include "settings_storage.h"
 #include "session_storage.h"
 #include "DevToolsClient.h"
+#include "utils/filesystem_utils.h"
 
 #include <limits>
 
@@ -697,6 +698,16 @@ static const NSTimeInterval kLoadingIndicatorMinDuration = 0.2; // 200ms minimum
         }
     });
 
+    // Handle links for another app (claude://, mailto:)
+    client->SetExternalUrlCallback([weakSelf](const std::string& url, const std::string& page_url) {
+        std::string urlCopy = url;
+        std::string pageCopy = page_url;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf openExternalURL:[NSString stringWithUTF8String:urlCopy.c_str()]
+                             fromPage:[NSString stringWithUTF8String:pageCopy.c_str()]];
+        });
+    });
+
     // Handle copy to clipboard from context menu
     client->SetCopyToClipboardCallback([](const std::string& text) {
         // Copy text to avoid dangling reference
@@ -1106,7 +1117,38 @@ static const NSTimeInterval kLoadingIndicatorMinDuration = 0.2; // 200ms minimum
     if (!tab || !tab->browser) return;
 
     std::string resolved = SettingsStorage::GetInstance().ResolveAddressBarInput([url UTF8String]);
+    if (!orbfox::utils::ExternalScheme(resolved).empty()) {
+        [self openExternalURL:url fromPage:nil];
+        return;
+    }
     tab->browser->GetMainFrame()->LoadURL(resolved);
+}
+
+/// Opens a link in the app that owns its scheme, once the user agrees: any web page can ask for this.
+/// The link itself is not shown, because it can carry a sign-in token.
+- (void)openExternalURL:(NSString*)urlString fromPage:(NSString*)pageUrl {
+    NSURL* url = [NSURL URLWithString:urlString];
+    NSURL* app = url ? [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL:url] : nil;
+    if (!app) {
+        NSBeep();
+        return;
+    }
+    if (self.window.attachedSheet) return;  // a page that keeps asking gets one question at a time
+
+    NSString* appName = [[NSFileManager defaultManager] displayNameAtPath:app.path];
+    NSString* host = pageUrl.length ? [NSURL URLWithString:pageUrl].host : nil;
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleInformational;
+    alert.messageText = [NSString stringWithFormat:@"Open %@?", appName];
+    alert.informativeText = [NSString stringWithFormat:@"%@ wants to open this link in another app.",
+                             host.length ? host : @"OrbFox"];
+    [alert addButtonWithTitle:@"Open"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        if (response == NSAlertFirstButtonReturn) {
+            [[NSWorkspace sharedWorkspace] openURL:url];
+        }
+    }];
 }
 
 - (void)goBack {

@@ -116,6 +116,7 @@ void BrowserClient::ClearCallbacks() {
     on_fullscreen_change_ = nullptr;
     on_find_result_ = nullptr;
     on_open_link_ = nullptr;
+    on_external_url_ = nullptr;
     on_copy_to_clipboard_ = nullptr;
     on_inspect_element_ = nullptr;
     on_focus_url_bar_ = nullptr;
@@ -124,6 +125,12 @@ void BrowserClient::ClearCallbacks() {
     on_media_access_ = nullptr;
     on_permission_prompt_ = nullptr;
     on_popup_browser_created_ = nullptr;
+}
+
+bool BrowserClient::HandOffExternalUrl(const std::string& url, CefRefPtr<CefFrame> frame) {
+    if (!on_external_url_ || orbfox::utils::ExternalScheme(url).empty()) return false;
+    on_external_url_(url, frame ? frame->GetURL().ToString() : "");
+    return true;
 }
 
 // CefLifeSpanHandler methods
@@ -174,7 +181,6 @@ bool BrowserClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                    CefRefPtr<CefDictionaryValue>& extra_info,
                                    bool* no_javascript_access) {
     (void)popup_id;
-    (void)frame;
     (void)target_frame_name;
     (void)user_gesture;
     (void)client;
@@ -184,6 +190,7 @@ bool BrowserClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
     CEF_REQUIRE_UI_THREAD();
 
     std::string url = target_url.ToString();
+    if (HandOffExternalUrl(url, frame)) return true;
 
     // Allow actual popup windows for OAuth/authentication flows
     // These require real popups to communicate auth results back to opener
@@ -245,6 +252,7 @@ bool BrowserClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
             if (on_popup_browser_created_) {
                 popupClient->SetBrowserCreatedCallback(on_popup_browser_created_);
             }
+            popupClient->SetExternalUrlCallback(on_external_url_);
             client = popupClient;
 
             return false;  // Don't cancel - let CEF create the popup
@@ -394,11 +402,14 @@ void BrowserClient::OnFullscreenModeChange(CefRefPtr<CefBrowser>,
 bool BrowserClient::OnBeforeBrowse(CefRefPtr<CefBrowser>,
                                     CefRefPtr<CefFrame> frame,
                                     CefRefPtr<CefRequest> request,
-                                    bool,
+                                    bool user_gesture,
                                     bool) {
     CEF_REQUIRE_UI_THREAD();
 
     std::string url = request->GetURL().ToString();
+
+    // An embedded frame may only ask for another app after a click in it
+    if ((frame->IsMain() || user_gesture) && HandOffExternalUrl(url, frame)) return true;
 
     // Handle bookmark page actions
     if (url.find("orbfox://bookmarks/action/") == 0) {
@@ -460,11 +471,11 @@ bool BrowserClient::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
                                       bool user_gesture) {
     CEF_REQUIRE_UI_THREAD();
     (void)browser;
-    (void)frame;
     (void)user_gesture;
 
     if (!target_url.empty()) {
         std::string url = target_url.ToString();
+        if (HandOffExternalUrl(url, frame)) return true;
 
         // Check disposition to determine how to open the link
         // Middle-click sends CEF_WOD_NEW_BACKGROUND_TAB
@@ -752,14 +763,14 @@ bool BrowserClient::OnContextMenuCommand(CefRefPtr<CefBrowser> browser,
             return true;
         case MENU_ID_OPEN_LINK_NEW_TAB: {
             CefString link_url = params->GetLinkUrl();
-            if (!link_url.empty() && on_open_link_) {
+            if (!link_url.empty() && on_open_link_ && !HandOffExternalUrl(link_url.ToString(), frame)) {
                 on_open_link_(link_url.ToString(), false);  // false = foreground
             }
             return true;
         }
         case MENU_ID_OPEN_LINK_BACKGROUND: {
             CefString link_url = params->GetLinkUrl();
-            if (!link_url.empty() && on_open_link_) {
+            if (!link_url.empty() && on_open_link_ && !HandOffExternalUrl(link_url.ToString(), frame)) {
                 on_open_link_(link_url.ToString(), true);  // true = background
             }
             return true;

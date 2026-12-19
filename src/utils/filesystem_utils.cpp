@@ -1,6 +1,8 @@
 #include "utils/filesystem_utils.h"
+#include <cctype>
 
 #include <iomanip>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -108,6 +110,26 @@ bool IsValidDownloadPath(const std::string& path, bool check_exists) {
     }
 
     return true;
+}
+
+std::string ExternalScheme(const std::string& url) {
+    static const std::set<std::string> kNotExternal = {
+        // Loaded by the browser
+        "http", "https", "ws", "wss", "file", "about", "blob", "data", "filesystem", "javascript",
+        "view-source", "chrome", "chrome-error", "chrome-extension", "chrome-untrusted", "devtools", "orbfox",
+        // Never handed to the system (Chromium's kDeniedSchemes)
+        "afp", "disk", "disks", "hcp", "ie.http", "mk", "ms-help", "nntp", "res", "shell", "vbscript", "vnd.ms.radio",
+    };
+    const size_t colon = url.find(':');
+    if (colon == std::string::npos || colon == 0 || !std::isalpha(static_cast<unsigned char>(url[0]))) return "";
+
+    std::string scheme;
+    for (size_t i = 0; i < colon; ++i) {
+        const unsigned char c = static_cast<unsigned char>(url[i]);
+        if (!std::isalnum(c) && c != '+' && c != '-' && c != '.') return "";
+        scheme += static_cast<char>(std::tolower(c));
+    }
+    return kNotExternal.count(scheme) ? "" : scheme;
 }
 
 std::string EscapeHtml(const std::string& str) {

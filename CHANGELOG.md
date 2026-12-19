@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-19
+
+### Fixed
+- **Links for Other Apps** - A link such as `claude://` or `mailto:` now opens in the app that owns it, after a question
+  - In a new tab it became a broken web address (`https://claude//...`, ERR_NAME_NOT_RESOLVED); in the same tab nothing happened
+  - Works for page links, pages that go there by themselves, the right-click menu and the address bar (macOS)
+
 ## [1.0.2] - 2026-12-10
 
 ### Fixed

@@ -23,6 +23,11 @@ void EnsureDirectoryExists(const std::string& path);
 /// Converts: < > & " ' to HTML entities
 std::string EscapeHtml(const std::string& str);
 
+/// The scheme of a URL another app must open ("claude", "mailto"), in lower case.
+/// Empty when the URL has no scheme, when the browser loads it itself, or when a web page must
+/// never hand it to the system (Chromium's own list: file, afp, disk...).
+[[nodiscard]] std::string ExternalScheme(const std::string& url);
+
 /// Gets the OrbFox application support directory path.
 /// Returns ~/Library/Application Support/OrbFox on macOS.
 /// Creates the directory if it doesn't exist.

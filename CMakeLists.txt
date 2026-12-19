@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.15...4.0)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 project(OrbFox
-    VERSION 1.0.2
+    VERSION 1.0.3
     DESCRIPTION "OrbFox browser built with CEF"
     LANGUAGES CXX)
 
@@ -499,6 +499,7 @@ if(BUILD_TESTS)
         tests/persistence_test.cpp
         tests/bookmark_storage_test.cpp
         tests/settings_storage_test.cpp
+        tests/filesystem_utils_test.cpp
     )
 
     # Source files needed for testing (compiled with UNIT_TEST to disable CEF)

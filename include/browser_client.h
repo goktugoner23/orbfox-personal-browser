@@ -58,6 +58,9 @@ public:
     // Returns screen rect (x, y, width, height) for centering popups on the correct monitor
     using PopupRectCallback = std::function<void(int& x, int& y, int& width, int& height)>;
 
+    // A URL for another app (claude://, mailto:) and the page that asked for it ('' when none is known)
+    using ExternalUrlCallback = std::function<void(const std::string& url, const std::string& page_url)>;
+
     // Popup browser created callback — called when an auth popup browser is ready
     // Receives the popup browser so the UI can fix the browser view sizing
     using PopupBrowserCreatedCallback = std::function<void(CefRefPtr<CefBrowser>)>;
@@ -111,6 +114,7 @@ public:
     void SetFullscreenChangeCallback(FullscreenChangeCallback callback) { on_fullscreen_change_ = std::move(callback); }
     void SetFindResultCallback(FindResultCallback callback) { on_find_result_ = std::move(callback); }
     void SetOpenLinkCallback(OpenLinkCallback callback) { on_open_link_ = std::move(callback); }
+    void SetExternalUrlCallback(ExternalUrlCallback callback) { on_external_url_ = std::move(callback); }
     void SetCopyToClipboardCallback(CopyToClipboardCallback callback) { on_copy_to_clipboard_ = std::move(callback); }
     void SetInspectElementCallback(InspectElementCallback callback) { on_inspect_element_ = std::move(callback); }
     void SetFocusUrlBarCallback(FocusUrlBarCallback callback) { on_focus_url_bar_ = std::move(callback); }
@@ -269,6 +273,10 @@ public:
     CefRefPtr<CefBrowser> GetBrowser() const { return browser_; }
 
 private:
+    // Hands a URL the browser can't load to the UI, for the app that opens it. Loading one instead makes
+    // CEF "repair" it: claude://claude.ai/x becomes https://claude//claude.ai/x.
+    bool HandOffExternalUrl(const std::string& url, CefRefPtr<CefFrame> frame);
+
     CefRefPtr<CefBrowser> browser_;
 
     // UI callbacks
@@ -285,6 +293,7 @@ private:
     FullscreenChangeCallback on_fullscreen_change_;
     FindResultCallback on_find_result_;
     OpenLinkCallback on_open_link_;
+    ExternalUrlCallback on_external_url_;
     CopyToClipboardCallback on_copy_to_clipboard_;
     InspectElementCallback on_inspect_element_;
     FocusUrlBarCallback on_focus_url_bar_;
